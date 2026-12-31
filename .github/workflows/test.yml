@@ -10,3 +10,74 @@ on:
 jobs:
   test:
     uses: egao1980/cl-repository/.github/workflows/test-system.yml@main
+
+  # The package on a real Debian system: read and rebuilt by dpkg-deb, looked
+  # at by lintian, installed, run, its unit checked, removed.
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: install
+
+      - name: build the sample package
+        uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: run
+          command: sbcl --non-interactive --no-userinit --load scripts/sample-package.lisp
+
+      - name: tools
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lintian desktop-file-utils fakeroot
+
+      - name: dpkg-deb parity, lintian, scratch root
+        shell: bash
+        run: sh scripts/check-deb.sh dist/sample/apkg-sample_1.0.0_amd64.deb usr/lib/apkg-sample/apkg-sample from a scratch root
+
+      - name: install
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo dpkg -i dist/sample/apkg-sample_1.0.0_amd64.deb
+          dpkg -s apkg-sample | grep -q '^Status: install ok installed'
+          test "$(apkg-sample one two)" = "apkg-sample says hello: one two"
+          test -f /usr/share/applications/apkg-sample.desktop
+          test -f /usr/share/icons/hicolor/48x48/apps/apkg-sample.png
+          test -f /etc/apkg-sample/sample.conf
+          test -f /usr/lib/apkg-sample/app-package.sexp
+
+      - name: the unit runs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          systemctl is-enabled apkg-sample-daemon.service
+          for attempt in 1 2 3 4 5; do
+            systemctl is-active apkg-sample-daemon.service && break
+            sleep 1
+          done
+          systemctl is-active apkg-sample-daemon.service
+          systemctl status apkg-sample-daemon.service --no-pager || true
+          sudo grep -q 'apkg-sample serving' /var/log/apkg-sample/daemon.log
+
+      - name: remove
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo dpkg -r apkg-sample
+          test "$(systemctl is-active apkg-sample-daemon.service || true)" != active
+          test ! -e /usr/lib/systemd/system/apkg-sample-daemon.service
+          test ! -e /usr/bin/apkg-sample
+          test ! -e /usr/lib/apkg-sample
+          test -f /etc/apkg-sample/sample.conf   # a conffile stays until purge
+          sudo dpkg -P apkg-sample
+          test ! -e /etc/apkg-sample/sample.conf

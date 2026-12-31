@@ -8,7 +8,11 @@
                (:version "crypto-protocol/digest" "0.12.0"))
   :pathname "src"
   :serial t
-  :components ((:file "package"))
+  :components ((:file "package")
+               (:file "backend")
+               (:file "text")
+               (:file "stage")
+               (:file "build"))
   :in-order-to ((test-op (test-op "app-package-backend-deb/tests"))))
 
 (defsystem "app-package-backend-deb/tests"
