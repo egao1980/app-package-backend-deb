@@ -35,8 +35,13 @@
                              size (application-name application))
                 (icon-png icons size))))))
 
+(defun ensure-staged-directory (tree directory)
+  "DIRECTORY in TREE, unless payloads or another service made it already."
+  (unless (tree-entry tree directory)
+    (tree-add-directory tree directory)))
+
 (defun stage-services (tree application backend)
-  "The unit files, and the directories the services run in."
+  "The unit files, and the directories the services run in and log to."
   (dolist (service (application-services application))
     (tree-add-file tree
                    (format nil "usr/lib/systemd/~(~A~)/~A"
@@ -44,10 +49,14 @@
                    (systemd-unit application service backend))
     (let ((role (service-working-directory service)))
       (when role
-        (let ((directory (role-directory backend application role)))
-          ;; payloads or another service may have made it
-          (unless (tree-entry tree directory)
-            (tree-add-directory tree directory)))))))
+        (ensure-staged-directory tree
+                                 (role-directory backend application role))))
+    ;; systemd opens StandardOutput=append: before it creates LogsDirectory=,
+    ;; so the unit fails at step STDOUT unless the package ships the directory.
+    (when (and (eq :system (service-scope service))
+               (consp (service-log service)))
+      (ensure-staged-directory
+       tree (format nil "var/log/~A/" (application-name application))))))
 
 (defmethod stage-application (application (backend deb-backend))
   (let ((tree (stage-payloads application backend)))

@@ -64,6 +64,15 @@
                (file-paths (stage-application (simple-application dir) (amd64))))
         "a plain program has nothing else")))
 
+(deftest a-log-file-has-its-directory
+  ;; systemd opens the log file before it makes LogsDirectory=: seen as
+  ;; status=209/STDOUT on a real install.
+  (with-fixture (dir temp-dir)
+    (let ((tree (stage-application (full-application dir) (amd64))))
+      (ok (eq :directory (tree-entry-type (tree-entry tree "var/log/hello")))))
+    (let ((tree (stage-application (simple-application dir) (amd64))))
+      (ok (null (tree-entry tree "var/log/hello"))))))
+
 (defun members (archive)
   (mapcar #'compression-protocol:archive-entry-name
           (compression-protocol:archive-entries archive)))
