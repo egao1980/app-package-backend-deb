@@ -65,7 +65,12 @@ jobs:
             systemctl is-active apkg-sample-daemon.service && break
             sleep 1
           done
-          systemctl is-active apkg-sample-daemon.service
+          systemctl is-active apkg-sample-daemon.service || {
+            systemctl status apkg-sample-daemon.service --no-pager -l || true
+            sudo journalctl -u apkg-sample-daemon.service --no-pager -n 40 || true
+            sudo ls -la /var/log/apkg-sample /var/lib/apkg-sample || true
+            exit 1
+          }
           systemctl status apkg-sample-daemon.service --no-pager || true
           sudo grep -q 'apkg-sample serving' /var/log/apkg-sample/daemon.log
 
